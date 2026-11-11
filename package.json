@@ -1,0 +1,61 @@
+{
+  "name": "@dsh-external/dsh-lark-mention",
+  "version": "0.2.1-r.1",
+  "description": "DSH plugin: an '@' picker for Lark/Feishu groups, people and documents, plus pasted-link unfurling into titled references.",
+  "private": false,
+  "type": "module",
+  "main": "lib/index.js",
+  "exports": {
+    ".": "./lib/index.js",
+    "./client": "./lib/client.js",
+    "./cordis.patch.yml": "./cordis.patch.yml",
+    "./package.json": "./package.json",
+    "./locale/*.json": "./locale/*.json"
+  },
+  "files": [
+    "lib",
+    "locale",
+    "cordis.patch.yml",
+    "dsh.plugin.json",
+    "README.md",
+    "ARCHITECTURE.md",
+    "CHANGELOG.md",
+    "LICENSE",
+    "tests"
+  ],
+  "engines": {
+    "dsh": ">=0.2.1-rc.2"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true
+    }
+  },
+  "scripts": {
+    "test": "node tests/smoke.mjs",
+    "test:live": "DSH_LARK_LIVE=1 node tests/smoke.mjs",
+    "check": "node --check lib/index.js && node --check lib/client.js && node tests/smoke.mjs"
+  },
+  "keywords": [
+    "dsh",
+    "dsh-plugin",
+    "lark",
+    "feishu",
+    "mentions",
+    "deepseek-harness"
+  ],
+  "author": "Saafo",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Saafo/dsh-lark-mention.git"
+  },
+  "homepage": "https://github.com/Saafo/dsh-lark-mention",
+  "bugs": {
+    "url": "https://github.com/Saafo/dsh-lark-mention/issues"
+  },
+  "license": "BSD-3-Clause"
+}
