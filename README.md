@@ -27,10 +27,12 @@ dsh plugin --profile web add link:/path/to/dsh-lark-mention
 - DSH `>=0.2.1-rc.2`
 - 本机装好 `lark-cli` 并完成授权（`lark-cli whoami` 能看到 user 身份）
 
-插件在宿主进程里找 `lark-cli`，顺序是：插件配置的 `larkCli`、`DSH_LARK_CLI`、PATH 各项、各 node 安装前缀下的
-`lib/node_modules/@larksuite/cli/scripts/run.js`，最后用 `npm root -g` 兜一次。找到之后用 DSH 自己的 node
-执行，所以服务进程的 PATH 里有没有 node 都不影响。每个候选都会跑一次 `--version` 实测，跑不起来的
-位置和原因写进设置页。
+插件在宿主进程里自己找 `lark-cli`，用 DSH 自己的 node 执行，所以服务进程的 PATH 里有没有 node 都不影响。
+
+一般装法都不用管它：PATH 里的 `lark-cli`、fnm、nvm、asdf、mise、volta、Homebrew，以及
+`~/.local/nodejs/*` 这类前缀都会被扫到。找到的每个候选都会跑一次 `--version` 实测。
+
+装在别处的（容器镜像、自定义 prefix）才需要下面那一节。
 
 ## 引用格式
 
@@ -125,7 +127,7 @@ GET  /dsh-lark-mention-api/log            客户端诊断环形缓冲（配合 D
 | `larkCli` | 指定 lark-cli 的位置。可以是安装前缀目录、`run.js` 路径，或可执行文件 |
 | `nodePath` | 执行用的 node，默认 `process.execPath`，一般不用改 |
 
-也可以在 profile 的 `cordis.patch.yml` 里写持久配置：
+自动探测找不到时，才需要手动指定。在 profile 的 `cordis.patch.yml` 里加一条：
 
 ```yaml
 - id: dsh-lark-mention
@@ -133,7 +135,8 @@ GET  /dsh-lark-mention-api/log            客户端诊断环形缓冲（配合 D
     larkCli: /home/you/.local/nodejs/node-v26.13.1-linux-x64
 ```
 
-`DSH_LARK_CLI` 仍然生效，优先级低于配置。服务进程的环境变量改不了时，用配置。
+`larkCli` 写前缀目录、`run.js` 路径、或可执行文件都行。`DSH_LARK_CLI` 也能用，优先级低于配置。
+设置页只在「装了但跑不起来」时才把这两个写法和尝试过的位置列出来；单纯没装的话，只给安装命令。
 
 设置页的「飞书引用」分区把同一份状态展示给人看，三档对应三条命令：
 

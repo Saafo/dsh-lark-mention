@@ -6,8 +6,8 @@
 - 候选补上 Linux 常见的 npm 全局前缀（`~/.local/nodejs/*`、`~/.npm-global` 等），并加 `npm root -g` 兜底。
 - 解析改成懒加载加 `--version` 实测：首个成功即缓存，失败留下 `tried` 明细。
 - `/status` 增加 `resolved` 与 `tried`，并区分 `missing` 和 `unrunnable`。
-- 新增 `larkCli` / `nodePath` 配置，可在 `cordis.patch.yml` 里持久指定。
-- 设置页展示尝试过的位置、解析到的路径，并给 `DSH_LARK_CLI` 和配置片段各一个复制按钮。
+- 新增 `larkCli` / `nodePath` 配置，只在自动探测失败时才需要。
+- 设置页在「装了但跑不起来」时列出尝试过的位置和两个手写配置的复制入口；单纯没装只给安装命令。
 
 ## 0.2.1-r.2
 

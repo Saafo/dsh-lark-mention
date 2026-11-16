@@ -383,6 +383,20 @@ function testSettingsStates() {
   assert.ok(missing.command.includes('@larksuite/cli@latest install'), 'install command is proposed')
   assert.ok(missing.command.includes('skills add'), 'skills command rides along')
 
+  // A plain "not installed" is answered by the command alone: no manual
+  // configuration is offered, because normal installs need none.
+  const missingCard = texts(renderCard(missing, t, handlers))
+  assert.equal(
+    missingCard.some((line) => line.includes('DSH_LARK_CLI=')),
+    false,
+    'no environment override is pushed at ordinary users',
+  )
+  assert.equal(
+    missingCard.some((line) => line.includes('larkCli:')),
+    false,
+    'no config snippet is pushed at ordinary users',
+  )
+
   const ready = describe(
     {
       installed: true,
