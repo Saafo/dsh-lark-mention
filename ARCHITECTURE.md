@@ -14,6 +14,19 @@ cordis.patch.yml  把宿主半边插进 profile
 `window.__ModuleLoader__.load({ id, factory })` 包装，平台模块（React 等）从冻结模块表里
 `require`。本插件只用到 React，没有构建步骤。
 
+## 怎么找到 lark-cli
+
+候选按优先级排：配置里的 `larkCli`、`DSH_LARK_CLI`、PATH 各目录、各 node 安装前缀下的
+`lib/node_modules/@larksuite/cli/scripts/run.js`。前四个都没命中时，用 `process.execPath` 跑
+`npm-cli.js root -g` 再找一次。
+
+所有候选都先 realpath，再逐个别跑 `--version`，第一个跑通的缓存下来。命中 PATH 的 `lark-cli`
+通常是软链或 `#!/usr/bin/env node` 脚本，直接执行会在没有 node 的 PATH 里失败，所以这里只把它
+换成旁边的包入口，用 DSH 自己的 node 去跑。只有显式配置的候选才允许作为可执行文件直接跑。
+
+缓存每次使用前用 `existsSync` 复核一遍：升级换了 node 版本、换了前缀，旧路径失效就会重新探测。
+`/status?refresh=1` 立即重探。
+
 ## 用到的接口
 
 | 接口 | 性质 | 用途 |
@@ -65,4 +78,7 @@ cordis.patch.yml  把宿主半边插进 profile
 - `conversation.input.for(actx)` 是否存在，以及 `insertReference` 的坐标语义（detect 坐标，`draftRev` 做 CAS）；
 - `uiSession.adapter.current` 返回的绑定是否仍带 `key` 与作用域 `ctx`；
 - `projectUserText` 对 `@名称` 的识别规则（前面必须是空白或行首）；
-- lark-cli 的 `config show` / `whoami` 输出字段（`available`、`onBehalfOf.userName`）。
+- lark-cli 的 `config show` / `whoami` 输出字段（`available`、`onBehalfOf.userName`）；
+- `/status` 的 `resolved` 与 `tried` 字段，设置页按它们渲染诊断；
+- 插件配置的两个键 `larkCli` / `nodePath`。插件没有导出 Schemastery `Config`，cordis 会把 row 的
+  `config` 原样传进 `apply`，未知键记成 `configWarning` 展示，不会让插件激活失败。

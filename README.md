@@ -27,7 +27,10 @@ dsh plugin --profile web add link:/path/to/dsh-lark-mention
 - DSH `>=0.2.1-rc.2`
 - 本机装好 `lark-cli` 并完成授权（`lark-cli whoami` 能看到 user 身份）
 
-插件自己定位 `lark-cli` 的入口，不依赖登录 shell 的 PATH：依次找 `DSH_LARK_CLI`、fnm/nvm 的 node 安装、`/opt/homebrew/bin`，最后才回落到 PATH。
+插件在宿主进程里找 `lark-cli`，顺序是：插件配置的 `larkCli`、`DSH_LARK_CLI`、PATH 各项、各 node 安装前缀下的
+`lib/node_modules/@larksuite/cli/scripts/run.js`，最后用 `npm root -g` 兜一次。找到之后用 DSH 自己的 node
+执行，所以服务进程的 PATH 里有没有 node 都不影响。每个候选都会跑一次 `--version` 实测，跑不起来的
+位置和原因写进设置页。
 
 ## 引用格式
 
@@ -117,9 +120,20 @@ GET  /dsh-lark-mention-api/log            客户端诊断环形缓冲（配合 D
 
 ## 配置
 
-| 环境变量 | 作用 |
+| 配置项 | 作用 |
 |---|---|
-| `DSH_LARK_CLI` | 指定 `lark-cli` 可执行文件路径；不设则自动探测 |
+| `larkCli` | 指定 lark-cli 的位置。可以是安装前缀目录、`run.js` 路径，或可执行文件 |
+| `nodePath` | 执行用的 node，默认 `process.execPath`，一般不用改 |
+
+也可以在 profile 的 `cordis.patch.yml` 里写持久配置：
+
+```yaml
+- id: dsh-lark-mention
+  config:
+    larkCli: /home/you/.local/nodejs/node-v26.13.1-linux-x64
+```
+
+`DSH_LARK_CLI` 仍然生效，优先级低于配置。服务进程的环境变量改不了时，用配置。
 
 设置页的「飞书引用」分区把同一份状态展示给人看，三档对应三条命令：
 
@@ -176,5 +190,6 @@ DSH_LARK_TEST_DOC_URL="https://<tenant>.feishu.cn/docx/<token>" npm run test:liv
 
 - 依赖本机 `lark-cli` 以及 user 身份：没有 CLI 时 `@` 只给一行引导，没有登录时读不到任何数据。
 - 宿主路由绑定在 loopback、不校验来源，只做只读查询；长期部署建议补 Host/Origin 校验。
-- lark-cli 的位置靠探测（`DSH_LARK_CLI` → fnm/nvm → Homebrew → PATH），非标准安装需要显式指定。
+- 自动探测覆盖 fnm、nvm、asdf、mise、volta、Homebrew 和 `~/.local/nodejs` 这类前缀。装在其他地方时，设置页会列出试过的位置和原因，配一个 `larkCli` 就好。
+- 服务进程的 PATH 常常没有 node（Linux 下尤其），所以插件从不在 PATH 里裸执行 `lark-cli` 这个 `#!/usr/bin/env node` 脚本。
 - 不做的事：不总结群聊、不代发消息、不缓存消息正文；这个插件只负责把飞书对象带进输入框。

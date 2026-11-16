@@ -1,6 +1,6 @@
 {
   "name": "@dsh-external/dsh-lark-mention",
-  "version": "0.2.1-r.2",
+  "version": "0.2.1-r.3",
   "description": "DSH plugin: an '@' picker for Lark/Feishu groups, people and documents, plus pasted-link unfurling into titled references.",
   "private": false,
   "type": "module",

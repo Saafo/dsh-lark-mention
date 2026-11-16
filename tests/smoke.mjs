@@ -4,8 +4,9 @@
  * DSH_LARK_LIVE=1 to also exercise the real lark-cli routes.
  */
 import assert from 'node:assert/strict'
-import { readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { dirname, join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 
 const root = new URL('..', import.meta.url).pathname
@@ -44,7 +45,7 @@ async function testHost() {
   assert.equal(mod.name, 'dsh-lark-mention')
   assert.deepEqual(mod.inject, ['webServer'])
 
-  const { cleanTitle, filterRows, parseJsonOutput, toChat, toContact, toDm, toDoc, resolveCli } = mod._internals
+  const { cleanTitle, filterRows, parseJsonOutput, toChat, toContact, toDm, toDoc, createCli } = mod._internals
   assert.equal(cleanTitle('星海平台&amp;设备<h>周报</h>'), '星海平台&设备周报')
   assert.equal(parseJsonOutput('Inspecting…\n{"ok":true,"data":{}}').ok, true)
   assert.equal(toChat({ chat_id: 'oc_1', name: '  星海科技 ', description: '', chat_mode: 'topic' }).mode, 'topic')
@@ -56,8 +57,10 @@ async function testHost() {
     ['值班机器人'],
   )
   if (LIVE) {
-    const cli = resolveCli()
-    assert.ok(cli.node !== undefined || cli.bin !== undefined, 'lark-cli entry resolved without PATH')
+    const cli = createCli({ config: {} })
+    const resolution = await cli.resolve()
+    assert.equal(resolution.ok, true, `lark-cli resolved: ${resolution.message ?? ''}`)
+    assert.ok(typeof resolution.entry === 'string' && resolution.entry.endsWith('.js'), 'entry is the run.js file')
   }
 
   if (!LIVE) {
@@ -103,6 +106,9 @@ async function testHost() {
   assert.equal(status.body.ok, true, `status route: ${status.body.message ?? ''}`)
   assert.equal(status.body.status.installed, true, 'lark-cli is installed on this machine')
   assert.equal(status.body.status.ready, true, 'the CLI holds a usable identity')
+  assert.ok(status.body.status.resolved?.entry?.endsWith('.js'), 'status names the resolved entry')
+  assert.ok(Array.isArray(status.body.status.tried), 'status carries the attempt trail')
+  assert.equal(status.body.status.tried.at(-1)?.ok, true, 'the last attempt is the one that worked')
 
   if (DOC_URL !== '') {
     const inspect = await callRoute(
@@ -115,6 +121,144 @@ async function testHost() {
 
   const rejected = await callRoute(routes.get('/dsh-lark-mention-api/inspect'), '/dsh-lark-mention-api/inspect?url=file%3A%2F%2Fetc')
   assert.equal(rejected.body.ok, false)
+}
+
+/** Write a fake installed package; its entry prints a version banner. */
+function fakePackage(prefix, version) {
+  const entry = join(prefix, 'lib', 'node_modules', '@larksuite', 'cli', 'scripts', 'run.js')
+  mkdirSync(dirname(entry), { recursive: true })
+  writeFileSync(entry, `console.log(${JSON.stringify(version)})\n`)
+  return entry
+}
+
+/**
+ * Resolution fixtures, all offline: a symlinked global install, a Linux-style
+ * prefix outside PATH, a PATH hit that cannot run, nothing at all, config
+ * precedence, and the npm-root fallback.
+ */
+async function testResolution() {
+  const mod = await import(pathToFileURL(join(root, 'lib/index.js')).href)
+  const { createCli, buildCandidates, normalizeConfig, probeStatus } = mod._internals
+  const base = mkdtempSync(join(tmpdir(), 'dsh-lark-cli-'))
+
+  try {
+    // 1. Global install reached through a symlink on PATH.
+    const prefixOne = join(base, 'one')
+    const entryOne = fakePackage(prefixOne, 'lark-cli version 9.9.9')
+    mkdirSync(join(prefixOne, 'bin'), { recursive: true })
+    symlinkSync(entryOne, join(prefixOne, 'bin', 'lark-cli'))
+    const cliOne = createCli({
+      config: {},
+      env: { PATH: join(prefixOne, 'bin') },
+      home: join(base, 'home-one'),
+      systemPrefixes: [],
+    })
+    const one = await cliOne.resolve()
+    assert.equal(one.ok, true, 'a symlinked CLI resolves')
+    assert.equal(one.via, 'path', 'it is attributed to PATH')
+    assert.equal(one.entry, realpathSync(entryOne), 'the entry is the realpath, not the shim')
+    assert.equal(one.version, 'lark-cli version 9.9.9')
+
+    // 2. Linux-style prefix under the home directory, absent from PATH.
+    const homeTwo = join(base, 'home-two')
+    const prefixTwo = join(homeTwo, '.local', 'nodejs', 'node-v26.13.1-linux-x64')
+    const entryTwo = fakePackage(prefixTwo, 'lark-cli version 1.0.100')
+    const cliTwo = createCli({ config: {}, env: { PATH: '' }, home: homeTwo, systemPrefixes: [] })
+    const two = await cliTwo.resolve()
+    assert.equal(two.ok, true, 'a home-relative prefix resolves without PATH')
+    assert.equal(two.via, 'prefix')
+    assert.equal(two.entry, realpathSync(entryTwo))
+
+    // 3. PATH hit whose shim needs `env node` and has no package beside it:
+    //    it must not be executed, and the status must say "unrunnable".
+    const prefixThree = join(base, 'three')
+    const marker = join(prefixThree, 'executed')
+    mkdirSync(join(prefixThree, 'bin'), { recursive: true })
+    writeFileSync(
+      join(prefixThree, 'bin', 'lark-cli'),
+      `#!/usr/bin/env node\nrequire('node:fs').writeFileSync(${JSON.stringify(marker)}, 'x')\n`,
+      { mode: 0o755 },
+    )
+    const cliThree = createCli({ config: {}, env: { PATH: join(prefixThree, 'bin') }, home: join(base, 'home-three'), systemPrefixes: [] })
+    const three = await cliThree.resolve()
+    assert.equal(three.ok, false, 'an unrunnable shim does not resolve')
+    assert.equal(three.exists, true, 'the shim is still reported as present')
+    assert.equal(existsSync(marker), false, 'the shim was never executed')
+    const statusThree = await probeStatus(cliThree, false)
+    assert.equal(statusThree.problem, 'unrunnable', 'the status separates unrunnable from missing')
+    assert.equal(statusThree.installed, true)
+    assert.ok(statusThree.tried.length > 0, 'the attempt trail is exported')
+    assert.ok(statusThree.tried.some((row) => String(row.reason ?? '').includes('run.js beside')), 'the reason names the missing package')
+
+    // 4. Nothing anywhere.
+    const cliFour = createCli({ config: {}, env: { PATH: '' }, home: join(base, 'home-four'), systemPrefixes: [] })
+    const four = await cliFour.resolve()
+    assert.equal(four.ok, false)
+    assert.equal(four.exists, false)
+    const statusFour = await probeStatus(cliFour, false)
+    assert.equal(statusFour.problem, 'missing')
+    assert.equal(statusFour.installed, false)
+
+    // 5. An explicit config path wins over PATH.
+    const prefixPath = join(base, 'five-path')
+    const entryPath = fakePackage(prefixPath, 'lark-cli version 1.1.1')
+    mkdirSync(join(prefixPath, 'bin'), { recursive: true })
+    symlinkSync(entryPath, join(prefixPath, 'bin', 'lark-cli'))
+    const entryConfig = fakePackage(join(base, 'five-config'), 'lark-cli version 2.2.2')
+    const cliFive = createCli({
+      config: { larkCli: entryConfig },
+      env: { PATH: join(prefixPath, 'bin') },
+      home: join(base, 'home-five'),
+      systemPrefixes: [],
+    })
+    const five = await cliFive.resolve()
+    assert.equal(five.ok, true)
+    assert.equal(five.via, 'config', 'config outranks PATH')
+    assert.equal(five.version, 'lark-cli version 2.2.2')
+
+    // 6. An explicit executable override may be a plain script.
+    const shim = join(base, 'six', 'lark-cli')
+    mkdirSync(dirname(shim), { recursive: true })
+    writeFileSync(shim, '#!/bin/sh\necho "lark-cli version 4.4.4"\n', { mode: 0o755 })
+    const cliSix = createCli({ config: { larkCli: shim }, env: { PATH: '' }, home: join(base, 'home-six'), systemPrefixes: [] })
+    const six = await cliSix.resolve()
+    assert.equal(six.ok, true)
+    assert.equal(six.via, 'config')
+    assert.equal(six.version, 'lark-cli version 4.4.4')
+
+    // 7. Last resort: npm's own global root, reached through npm-cli.js.
+    const homeSeven = join(base, 'home-seven')
+    const npmCli = join(homeSeven, '.npm-global', 'lib', 'node_modules', 'npm', 'bin', 'npm-cli.js')
+    mkdirSync(dirname(npmCli), { recursive: true })
+    const globalRoot = join(base, 'seven-root')
+    writeFileSync(npmCli, `console.log(${JSON.stringify(globalRoot)})\n`)
+    const entrySeven = join(globalRoot, '@larksuite', 'cli', 'scripts', 'run.js')
+    mkdirSync(dirname(entrySeven), { recursive: true })
+    writeFileSync(entrySeven, 'console.log("lark-cli version 3.3.3")\n')
+    const cliSeven = createCli({ config: {}, env: { PATH: '' }, home: homeSeven, systemPrefixes: [] })
+    const seven = await cliSeven.resolve()
+    assert.equal(seven.ok, true, 'npm root -g finds an install the prefixes missed')
+    assert.equal(seven.via, 'npm-root')
+    assert.equal(seven.version, 'lark-cli version 3.3.3')
+
+    // 8. Candidate order and config diagnostics.
+    const rows = buildCandidates({
+      config: { larkCli: '/cfg/cli' },
+      env: { PATH: '/a:/b', DSH_LARK_CLI: '/env/cli' },
+      home: '/home/example',
+      systemPrefixes: ['/sys'],
+    })
+    assert.deepEqual(
+      rows.slice(0, 4).map((row) => [row.path, row.via]),
+      [['/cfg/cli', 'config'], ['/env/cli', 'env'], ['/a/lark-cli', 'path'], ['/b/lark-cli', 'path']],
+      'explicit overrides come before PATH',
+    )
+    const settings = normalizeConfig({ larkCli: '~/bin/lark-cli', nope: true })
+    assert.equal(settings.larkCli.endsWith(join('bin', 'lark-cli')), true)
+    assert.deepEqual(settings.unknown, ['nope'], 'unknown keys become a diagnostic')
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
 }
 
 function loadClient() {
@@ -135,7 +279,8 @@ function loadClient() {
   fn(sandbox.window, sandbox.fetch, URL, setTimeout, clearTimeout, setInterval, clearInterval)
   assert.ok(factory !== null, 'bundle registers a factory')
   const reactStub = {
-    createElement: () => null,
+    createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
+    Fragment: 'fragment',
     useState: (initial) => [initial, () => {}],
     useEffect: () => {},
     useCallback: (fn) => fn,
@@ -177,6 +322,85 @@ function testClientHelpers() {
   assert.equal(next.url, URL_B, '已入 chip 的链接被跳过，继续找下一个')
   assert.equal(findLink(URL_A, firstChip), null)
   assert.equal(decode('nope'), null)
+}
+
+/** Flatten a rendered node tree into the strings it carries. */
+function texts(node, out = []) {
+  if (node === null || node === undefined || node === false) return out
+  if (typeof node === 'string' || typeof node === 'number') {
+    out.push(String(node))
+    return out
+  }
+  if (Array.isArray(node)) {
+    for (const child of node) texts(child, out)
+    return out
+  }
+  texts(node.children, out)
+  return out
+}
+
+/** The settings card must explain a resolvable-but-broken install. */
+function testSettingsStates() {
+  const client = loadClient()
+  const { describe, renderCard, COPY } = client._internals
+  const t = COPY.zh
+  const handlers = { copied: null, onCopy: () => {}, onRecheck: () => {} }
+
+  const unrunnable = describe(
+    {
+      installed: true,
+      ready: false,
+      problem: 'unrunnable',
+      version: '',
+      identity: null,
+      skills: true,
+      resolved: null,
+      tried: [{ candidate: '/opt/example/bin/lark-cli', via: 'path', ok: false, reason: 'no run.js beside it' }],
+    },
+    'ready',
+    t,
+  )
+  assert.equal(unrunnable.summary, '已安装但无法执行')
+  assert.equal(unrunnable.tone, 'error')
+  assert.equal(unrunnable.broken, true)
+  assert.equal(unrunnable.tried.length, 1)
+
+  const cards = texts(renderCard(unrunnable, t, handlers))
+  assert.ok(cards.includes('尝试过的位置'), 'the tried list has a heading')
+  assert.ok(cards.includes('/opt/example/bin/lark-cli'), 'the tried path is shown')
+  assert.ok(cards.includes('no run.js beside it'), 'the failure reason is shown')
+  assert.ok(
+    cards.some((line) => line.includes('DSH_LARK_CLI=')),
+    'the environment override is offered',
+  )
+  assert.ok(
+    cards.some((line) => line.includes('larkCli: /path/to/lark-cli')),
+    'the config snippet is offered',
+  )
+
+  const missing = describe({ installed: false, ready: false, problem: 'missing', skills: false }, 'ready', t)
+  assert.equal(missing.summary, '未找到 lark-cli')
+  assert.ok(missing.command.includes('@larksuite/cli@latest install'), 'install command is proposed')
+  assert.ok(missing.command.includes('skills add'), 'skills command rides along')
+
+  const ready = describe(
+    {
+      installed: true,
+      ready: true,
+      problem: '',
+      version: 'lark-cli version 1.0.100',
+      identity: { user: '陈一鸣' },
+      skills: true,
+      resolved: { entry: '/opt/example/lib/node_modules/@larksuite/cli/scripts/run.js', via: 'prefix' },
+    },
+    'ready',
+    t,
+  )
+  const readyCard = texts(renderCard(ready, t, handlers))
+  assert.ok(readyCard.includes('1.0.100'), 'the version is displayed')
+  assert.ok(readyCard.includes('陈一鸣'), 'the account is displayed')
+  assert.ok(readyCard.some((line) => line.includes('scripts/run.js')), 'the resolved path is displayed')
+  assert.equal(readyCard.includes('尝试过的位置'), false, 'a healthy install shows no diagnostics')
 }
 
 async function testClientSurfaces() {
@@ -430,12 +654,16 @@ async function testSetupGuidance() {
   assert.equal(picked, 'handled')
 }
 
+await testResolution()
+console.log('· resolution ok')
 await testHost()
 console.log('· host ok')
 testClientHelpers()
 console.log('· helpers ok')
 await testClientSurfaces()
 console.log('· surfaces ok')
+testSettingsStates()
+console.log('· settings ok')
 await testEnglishCopy()
 await testSetupGuidance()
 console.log('· english ok')

@@ -1,6 +1,6 @@
 {
   "id": "dsh-lark-mention",
-  "version": "0.2.1-r.2",
+  "version": "0.2.1-r.3",
   "main": "./lib/index.js",
   "description": "Lark/Feishu picker and pasted-link unfurl for the DSH composer.",
   "engines": {
