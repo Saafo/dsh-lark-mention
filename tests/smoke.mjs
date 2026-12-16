@@ -131,6 +131,33 @@ function fakePackage(prefix, version) {
   return entry
 }
 
+async function testStatusCache() {
+  const mod = await import(pathToFileURL(join(root, 'lib/index.js')).href)
+  const base = mkdtempSync(join(tmpdir(), 'dsh-lark-status-'))
+  try {
+    // A forced check should replace the normal cached answer for all clients.
+    const entry = fakePackage(join(base, 'status'), 'lark-cli version 9.9.9')
+    const setReady = (ready) => writeFileSync(entry, `
+      console.log(process.argv[2] === 'whoami' ? '{"available":${ready}}' : 'lark-cli version 9.9.9')
+    `)
+    const routes = new Map()
+    mod.apply({
+      effect: (fn) => fn(),
+      webServer: { register: (route) => routes.set(route.path, route) },
+    }, { larkCli: entry })
+    const path = '/dsh-lark-mention-api/status'
+    const check = async (suffix = '') => (await callRoute(routes.get(path), path + suffix)).body.status.ready
+    setReady(false)
+    assert.equal(await check(), false)
+    setReady(true)
+    assert.equal(await check('?refresh=1'), true)
+    setReady(false)
+    assert.equal(await check(), true, '普通请求应复用刚刚强刷的结果')
+  } finally {
+    rmSync(base, { recursive: true, force: true })
+  }
+}
+
 /**
  * Resolution fixtures, all offline: a symlinked global install, a Linux-style
  * prefix outside PATH, a PATH hit that cannot run, nothing at all, config
@@ -633,9 +660,18 @@ async function testEnglishCopy() {
 
 async function testSetupGuidance() {
   const client = loadClient()
+  let status = { installed: false, ready: false, problem: 'missing' }
+  const checks = []
+  let delay
   globalThis.fetch = async (target) => {
     if (String(target).includes('/status')) {
-      return { ok: true, json: async () => ({ ok: true, status: { installed: false, ready: false, problem: 'missing' } }) }
+      checks.push(String(target))
+      const result = status
+      await delay
+      return { ok: true, json: async () => ({ ok: true, status: result }) }
+    }
+    if (String(target).includes('/chats')) {
+      return { ok: true, json: async () => ({ ok: true, chats: [{ id: 'oc_1', name: 'Team' }] }) }
     }
     return { ok: true, json: async () => ({ ok: true }) }
   }
@@ -656,7 +692,7 @@ async function testSetupGuidance() {
     slots: { inject: () => () => {}, register: () => () => {} },
   }
   client.apply(ctx)
-  await new Promise((resolve) => setTimeout(resolve, 30))
+  await new Promise(setImmediate)
   const candidates = await registered.candidates(
     { sessionId: 's1' },
     { query: '任意', signal: new AbortController().signal, position: 'inline', drilled: false },
@@ -666,10 +702,56 @@ async function testSetupGuidance() {
   assert.ok(candidates[0].description.includes('设置'))
   const picked = registered.onPick({ candidate: candidates[0], session: { sessionId: 's1' }, position: 'inline', via: 'menu', action: 'pick' })
   assert.equal(picked, 'handled')
+
+  const openMenu = () => registered.candidates(
+    { sessionId: 's1' },
+    { query: '', signal: new AbortController().signal, position: 'inline', drilled: false },
+  )
+  const unavailable = status
+  status = { installed: true, ready: true }
+  const card = client._internals.LarkSettings()
+  const recheck = card.children.flatMap((row) => row.children).find((child) => child?.props?.key === 'recheck')
+  recheck.props.onClick()
+  await new Promise(setImmediate)
+  assert.ok(checks.at(-1).endsWith('/status?refresh=1'))
+  const afterRecheck = checks.length
+  assert.equal((await openMenu())[0].name, 'Team', '重新检测已连接后，同一页的 @ 菜单应恢复群聊')
+  assert.equal(checks.length, afterRecheck, '直接使用设置页的检测结果')
+
+  // A slow prewarm must not undo a more recent manual check.
+  status = unavailable
+  let release
+  delay = new Promise((resolve) => { release = resolve })
+  registered.warm()
+  delay = undefined
+  status = { installed: true, ready: true }
+  recheck.props.onClick()
+  await new Promise(setImmediate)
+  release()
+  await new Promise(setImmediate)
+  const count = checks.length
+  assert.equal((await openMenu())[0].name, 'Team', '迟到的预热结果不能覆盖重新检测')
+  assert.equal(checks.length, count, '就绪状态仍有效时无需再查')
+
+  status = unavailable
+  const now = Date.now
+  try {
+    Date.now = () => now() + 61_000
+    assert.equal((await openMenu())[0].name, '飞书引用未就绪', '就绪状态过期后重新检查')
+  } finally {
+    Date.now = now
+  }
+  status = { installed: true, ready: true }
+  const before = checks.length
+  const menus = await Promise.all([openMenu(), openMenu()])
+  assert.equal(menus[0][0].name, 'Team', '未就绪后再次输入 @ 应自动恢复')
+  assert.equal(checks.length, before + 1, '并发查询复用一次状态请求')
+  assert.ok(checks.at(-1).endsWith('/status'), '自动重试保留宿主缓存')
 }
 
 await testResolution()
 console.log('· resolution ok')
+await testStatusCache()
 await testHost()
 console.log('· host ok')
 testClientHelpers()
