@@ -1,9 +1,22 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
   <title>Lark mentions</title>
-  <!-- Speech bubble with three dots: mention a Lark object from the composer. -->
-  <rect width="64" height="64" rx="14" fill="#3370ff"/>
-  <path fill="#ffffff" d="M18 16h28a7 7 0 0 1 7 7v15a7 7 0 0 1-7 7H33l-9 7v-7h-6a7 7 0 0 1-7-7V23a7 7 0 0 1 7-7Z"/>
-  <circle cx="26" cy="30.5" r="3" fill="#3370ff"/>
-  <circle cx="34" cy="30.5" r="3" fill="#3370ff"/>
-  <circle cx="42" cy="30.5" r="3" fill="#3370ff"/>
+  <defs>
+    <linearGradient id="orbit" gradientUnits="userSpaceOnUse" x1="16" y1="6" x2="34" y2="58">
+      <stop stop-color="#378FFF"/>
+      <stop offset="1" stop-color="#2848F6"/>
+    </linearGradient>
+    <linearGradient id="mint" x2="0.5" y2="0.95">
+      <stop stop-color="#25E5C5"/>
+      <stop offset="1" stop-color="#00B69F"/>
+    </linearGradient>
+    <linearGradient id="wave" x2="0.25" y2="0.98">
+      <stop stop-color="#0AB7ED"/>
+      <stop offset="1" stop-color="#1B51EA"/>
+    </linearGradient>
+  </defs>
+  <path fill="none" stroke="url(#orbit)" stroke-width="7.2" stroke-linecap="round" d="M44.4 54.7C40.7 56.5 37 57.4 32.2 57.4 17 57.4 6 46.5 6 32.3S17.1 6.5 32 6.5C46.6 6.5 57.5 16.8 57.5 30.3c0 8.9-4.1 14.3-10.1 14.3-1.8 0-3.6-.8-4.9-2.1"/>
+  <g transform="translate(16.6 18.9) scale(1.02)">
+    <path fill="url(#mint)" d="M1 3.3c-.9-.9-.3-2.2 1-2.1l10 .8c3.5.3 5.4 2.6 6.8 6.3l-8.5 8C8.1 11.1 5.2 6.9 1 3.3Z"/>
+    <path fill="url(#wave)" d="M.6 18.7c-.9-.5-.6-1.8.5-1.9C13 15.6 16 3.2 27.6.9c1.2-.2 1.8.9 1.4 1.9-2.4 5-3.5 11-8.5 15.2-5.4 4.5-13.7 4.1-19.9.7Z"/>
+  </g>
 </svg>
