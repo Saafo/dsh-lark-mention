@@ -1,6 +1,6 @@
-# Bundle layer of @dsh-external/dsh-lark-mention: mount the host half (the lark-cli
+# Bundle layer of @saafo/dsh-lark-mention: mount the host half (the lark-cli
 # bridge behind /dsh-lark-mention-api) and let the client-modules scanner pick up the
 # browser half (the '@' source and the pasted-link unfurler).
 - insert:
     - id: dsh-lark-mention
-      name: '@dsh-external/dsh-lark-mention'
+      name: '@saafo/dsh-lark-mention'

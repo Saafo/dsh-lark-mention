@@ -1,6 +1,6 @@
 {
-  "name": "@dsh-external/dsh-lark-mention",
-  "version": "0.2.1-r.4",
+  "name": "@saafo/dsh-lark-mention",
+  "version": "0.3.0",
   "description": "DSH plugin: an '@' picker for Lark/Feishu groups, people and documents, plus pasted-link unfurling into titled references.",
   "private": false,
   "type": "module",
@@ -16,10 +16,11 @@
   "files": [
     "lib",
     "locale",
+    "assets",
     "icon.svg",
     "cordis.patch.yml",
-    "dsh.plugin.json",
     "README.md",
+    "README.zh.md",
     "ARCHITECTURE.md",
     "CHANGELOG.md",
     "LICENSE",
@@ -55,10 +56,10 @@
     "type": "git",
     "url": "https://github.com/Saafo/dsh-lark-mention.git"
   },
-  "homepage": "https://github.com/Saafo/dsh-lark-mention",
+  "homepage": "https://github.com/Saafo/dsh-lark-mention#readme",
   "bugs": {
     "url": "https://github.com/Saafo/dsh-lark-mention/issues"
   },
-  "license": "BSD-3-Clause",
+  "license": "MIT",
   "icon": "./icon.svg"
 }

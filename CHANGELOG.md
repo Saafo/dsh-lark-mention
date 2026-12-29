@@ -1,30 +1,34 @@
-# 变更记录
+# Changelog
+
+## 0.3.0
+
+- Rename package to `@saafo/dsh-lark-mention` and switch license to MIT.
+- Update the plugin icon to the new `@` + swift-wing design.
+- Support `larkoffice.com` (with or without tenant subdomain), `doubao.com`, `/bitable/`, `/drive/folder/`, and `/drive/file/` links; render Drive folders with the `folder` chip appearance.
+- Add same-origin enforcement on host `/dsh-lark-mention-api/*` routes.
+- Fix untranslated `COPY.en.skillsHint`, update setup recovery hints, and remove dead code in `lib/client.js`.
+- Add bilingual `README.md` / `README.zh.md` with SVG previews, wire `locale/*.json` `meta.detail`, and add GitHub Actions CI.
 
 ## 0.2.1-r.4
 
-- 修复设置页已显示「已连接」，@ 菜单仍提示「飞书引用未就绪」的问题。点击「重新检测」后，无需刷新页面即可使用新结果。
-- 如果上次检测未就绪，或检测结果已过期，再次输入 @ 时会自动检查连接状态。
+- Share `/status` probes between the settings card and the `@` picker so clicking **Check again** recovers the picker without reloading the page.
+- Automatically retry stale or unavailable status when reopening `@`, while guarding against late prewarm responses overwriting a manual recheck.
 
 ## 0.2.1-r.3
 
-- 重写 lark-cli 定位：统一用 DSH 自己的 node 执行 realpath 后的 `run.js`，不再去找 node，也不再裸执行 PATH 里的脚本。
-- 候选补上 Linux 常见的 npm 全局前缀（`~/.local/nodejs/*`、`~/.npm-global` 等），并加 `npm root -g` 兜底。
-- 解析改成懒加载加 `--version` 实测：首个成功即缓存，失败留下 `tried` 明细。
-- `/status` 增加 `resolved` 与 `tried`，并区分 `missing` 和 `unrunnable`。
-- 新增 `larkCli` / `nodePath` 配置，只在自动探测失败时才需要。
-- 设置页在「装了但跑不起来」时列出尝试过的位置和两个手写配置的复制入口；单纯没装只给安装命令。
+- Rewrite `lark-cli` resolution to run the `realpath`-resolved `run.js` via DSH's own Node (`process.execPath`), covering Linux global prefixes and `npm root -g` fallback.
+- Separate `missing` from `unrunnable` in `/status`, add `resolved` and `tried` diagnostics, and add `larkCli` / `nodePath` plugin config overrides.
+- Keep manual path overrides hidden in the settings card unless an installation exists but fails to run.
 
 ## 0.2.1-r.2
 
-- 补市场图标 `icon.svg`（对话气泡 + 三个点），`package.json` 增加 `icon` 字段与 `./icon` 导出。
+- Add plugin icon `icon.svg` and expose it via `package.json` `icon` and `./icon` export.
 
 ## 0.2.1-r.1
 
-首个版本。
+Initial release.
 
-- `@` 菜单：飞书群聊、飞书联系人、飞书云文档三组候选，选中插入引用 chip。
-- 粘贴飞书文档链接时解析标题，替换成引用 chip；只处理草稿末尾、且本次新出现的链接。
-- 引用按 `@名称 (飞书<类型> <标识>)` 序列化，模型拿到标题与飞书主键。
-- 宿主侧 `/dsh-lark-mention-api` 只读路由：群名册、联系人、文档搜索、文档标题解析、lark-cli 状态。
-- 设置页「飞书引用」分区：显示 lark-cli 安装/配置/登录状态，给出对应命令，支持一键复制与重新检测。
-- 中英文文案，跟随界面语言。
+- `@` picker with three sections: group chats, people (directory + existing DMs), and cloud documents.
+- Trailing pasted-link unfurling into titled reference chips, undo-safe and CAS-guarded by `draftRev`.
+- Host `/dsh-lark-mention-api/*` bridge with cached rosters and settings status card.
+- English and Chinese UI copy following the active DSH locale.

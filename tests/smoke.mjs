@@ -24,7 +24,7 @@ const URL_A = `https://example.feishu.cn/docx/${TOKEN}`
 const URL_B = `https://example.feishu.cn/docx/${TOKEN_B}`
 
 /** Answer each route's request once the handler calls end. */
-function callRoute(route, url, method = 'GET') {
+function callRoute(route, url, method = 'GET', headers = {}) {
   return new Promise((resolve) => {
     const res = {
       statusCode: 0,
@@ -36,7 +36,7 @@ function callRoute(route, url, method = 'GET') {
         resolve({ status: this.statusCode, body: JSON.parse(body) })
       },
     }
-    route.handler({ method, url, on() {}, destroy() {} }, res)
+    route.handler({ method, url, headers, on() {}, destroy() {} }, res)
   })
 }
 
@@ -153,6 +153,21 @@ async function testStatusCache() {
     assert.equal(await check('?refresh=1'), true)
     setReady(false)
     assert.equal(await check(), true, '普通请求应复用刚刚强刷的结果')
+
+    // Cross-origin browser requests are rejected; matching Origin/Host pass.
+    const crossOrigin = await callRoute(routes.get(path), path, 'GET', {
+      host: '127.0.0.1:3000',
+      origin: 'https://evil.example',
+    })
+    assert.equal(crossOrigin.status, 403)
+    assert.equal(crossOrigin.body.ok, false)
+
+    const sameOrigin = await callRoute(routes.get(path), path, 'GET', {
+      host: '127.0.0.1:3000',
+      origin: 'http://127.0.0.1:3000',
+    })
+    assert.equal(sameOrigin.status, 200)
+    assert.equal(sameOrigin.body.ok, true)
   } finally {
     rmSync(base, { recursive: true, force: true })
   }
@@ -295,7 +310,7 @@ function loadClient() {
     window: {
       __ModuleLoader__: {
         load(entry) {
-          assert.equal(entry.id, '@dsh-external/dsh-lark-mention')
+          assert.equal(entry.id, '@saafo/dsh-lark-mention')
           factory = entry.factory
         },
       },
@@ -334,6 +349,23 @@ function testClientHelpers() {
   assert.equal(findLink('https://github.com/a/b'), null, '非飞书链接不处理')
   assert.equal(isLarkLink('https://example.feishu.cn/wiki/abc'), true)
   assert.equal(isLarkLink('https://example.com/docx/abc'), false)
+
+  // larkoffice.com (with and without subdomain), doubao.com, and drive/bitable paths.
+  const larkOffice = `https://acme.larkoffice.com/docx/${TOKEN}`
+  const larkOfficeBare = `https://larkoffice.com/wiki/${TOKEN}`
+  const doubaoDoc = `https://www.doubao.com/docx/${TOKEN}`
+  const driveFolder = `https://example.feishu.cn/drive/folder/${TOKEN}`
+  const driveFile = `https://acme.larkoffice.com/drive/file/${TOKEN}`
+  const bitable = `https://example.larksuite.com/bitable/${TOKEN}`
+  for (const href of [larkOffice, larkOfficeBare, doubaoDoc, driveFolder, driveFile, bitable]) {
+    assert.equal(isLarkLink(href), true, `recognized as Lark link: ${href}`)
+    assert.equal(findLink(`看下 ${href}`)?.url, href, `detected at end of draft: ${href}`)
+  }
+
+  // English copy must not leak Chinese strings.
+  for (const [key, value] of Object.entries(client._internals.COPY.en)) {
+    assert.equal(/[\u4e00-\u9fff]/.test(value), false, `COPY.en.${key} should be English`)
+  }
 
   const occurrences = [{ offset: 0, length: 9 }]
   assert.equal(toDetect(occurrences, 0), 0, 'chip start stays put')
@@ -465,8 +497,16 @@ async function testClientSurfaces() {
       inspectCalls += 1
       const slow = href.includes(tokens.T3)
       if (slow) await new Promise((resolve) => setTimeout(resolve, 120))
-      const token = href.match(/docx%2F([A-Za-z0-9_-]+)/)?.[1] ?? tokens.T1
-      return { ok: true, json: async () => ({ ok: true, doc: { token, title: '发布说明', url: url(token), type: 'docx' } }) }
+      const isFolder = href.includes('%2Fdrive%2Ffolder%2F')
+      const token = href.match(/(?:docx|folder)%2F([A-Za-z0-9_-]+)/)?.[1] ?? tokens.T1
+      const docUrl = isFolder ? `https://acme.larkoffice.com/drive/folder/${token}` : url(token)
+      return {
+        ok: true,
+        json: async () => ({
+          ok: true,
+          doc: { token, title: isFolder ? '产品资料' : '发布说明', url: docUrl, type: isFolder ? 'folder' : 'docx' },
+        }),
+      }
     }
     if (href.includes('/docs')) {
       return { ok: true, json: async () => ({ ok: true, docs: [{ token: tokens.T1, title: '发布说明', url: url(tokens.T1), type: 'docx' }] }) }
@@ -621,6 +661,15 @@ async function testClientSurfaces() {
   }
   await settle()
   assert.equal(inserted.length, 0)
+
+  // A trailing folder link on larkoffice.com gets folder chip appearance.
+  inserted.length = 0
+  const folderHref = `https://acme.larkoffice.com/drive/folder/${tokens.T2}`
+  inputSnapshot = { draft: `目录 ${folderHref}`, phase: 'plain', draftRev: 16, occurrences: [] }
+  await settle()
+  assert.equal(inserted.length, 1)
+  assert.equal(inserted[0].reference.appearance, 'folder')
+  assert.equal(inserted[0].reference.label, '产品资料')
 
   for (const dispose of disposers) if (typeof dispose === 'function') dispose()
 }
