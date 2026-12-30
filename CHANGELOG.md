@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.1
+
+- Resolve client `/dsh-lark-mention-api/*` requests as relative paths against `document.baseURI` so subpath reverse-proxy deployments keep their mount prefix.
+- Show a dedicated host-unreachable state in Settings when `/status` fails instead of reporting `lark-cli not found`.
+- Stop caching failed `/status` probes for 60s so recovery takes effect on the next check.
+
 ## 0.3.0
 
 - Rename package to `@saafo/dsh-lark-mention` and switch license to MIT.

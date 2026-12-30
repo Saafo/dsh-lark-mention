@@ -303,7 +303,7 @@ async function testResolution() {
   }
 }
 
-function loadClient() {
+function loadClient(options = {}) {
   const code = readFileSync(join(root, 'lib/client.js'), 'utf8')
   let factory = null
   const sandbox = {
@@ -315,10 +315,11 @@ function loadClient() {
         },
       },
     },
+    document: options.document,
     fetch: (...args) => globalThis.fetch(...args),
   }
-  const fn = new Function('window', 'fetch', 'URL', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', code)
-  fn(sandbox.window, sandbox.fetch, URL, setTimeout, clearTimeout, setInterval, clearInterval)
+  const fn = new Function('window', 'document', 'fetch', 'URL', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', code)
+  fn(sandbox.window, sandbox.document, sandbox.fetch, URL, setTimeout, clearTimeout, setInterval, clearInterval)
   assert.ok(factory !== null, 'bundle registers a factory')
   const reactStub = {
     createElement: (type, props, ...children) => ({ type, props: props ?? {}, children: children.flat() }),
@@ -366,6 +367,16 @@ function testClientHelpers() {
   for (const [key, value] of Object.entries(client._internals.COPY.en)) {
     assert.equal(/[\u4e00-\u9fff]/.test(value), false, `COPY.en.${key} should be English`)
   }
+
+  // Relative API URLs resolve against document.baseURI across root, subpath proxy, and Desktop.
+  assert.equal(client._internals.apiUrl('/status'), 'dsh-lark-mention-api/status')
+  const proxied = loadClient({ document: { baseURI: 'https://proxy.example/user/dev/proxy/dsh/' } })
+  assert.equal(proxied._internals.apiUrl('/status'), 'https://proxy.example/user/dev/proxy/dsh/dsh-lark-mention-api/status')
+  assert.equal(proxied._internals.apiUrl('/chats?q=a'), 'https://proxy.example/user/dev/proxy/dsh/dsh-lark-mention-api/chats?q=a')
+  const rootHosted = loadClient({ document: { baseURI: 'http://127.0.0.1:3000/' } })
+  assert.equal(rootHosted._internals.apiUrl('/status'), 'http://127.0.0.1:3000/dsh-lark-mention-api/status')
+  const desktop = loadClient({ document: { baseURI: 'dsh-app://app/' } })
+  assert.equal(desktop._internals.apiUrl('/status'), 'dsh-app://app/dsh-lark-mention-api/status')
 
   const occurrences = [{ offset: 0, length: 9 }]
   assert.equal(toDetect(occurrences, 0), 0, 'chip start stays put')
@@ -474,6 +485,17 @@ function testSettingsStates() {
   assert.ok(readyCard.includes('陈一鸣'), 'the account is displayed')
   assert.ok(readyCard.some((line) => line.includes('scripts/run.js')), 'the resolved path is displayed')
   assert.equal(readyCard.includes('尝试过的位置'), false, 'a healthy install shows no diagnostics')
+
+  // An HTTP/transport failure must not masquerade as "lark-cli not found".
+  const unreachable = describe(null, 'error', t)
+  assert.equal(unreachable.unreachable, true)
+  assert.equal(unreachable.tone, 'error')
+  assert.equal(unreachable.summary, t.statusUnreachable)
+  assert.equal(unreachable.command, '')
+  const unreachableCard = texts(renderCard(unreachable, t, handlers))
+  assert.ok(unreachableCard.includes(t.statusUnreachable))
+  assert.ok(unreachableCard.includes(t.unreachableHint))
+  assert.equal(unreachableCard.includes(t.statusMissing), false)
 }
 
 async function testClientSurfaces() {
@@ -796,6 +818,54 @@ async function testSetupGuidance() {
   assert.equal(menus[0][0].name, 'Team', '未就绪后再次输入 @ 应自动恢复')
   assert.equal(checks.length, before + 1, '并发查询复用一次状态请求')
   assert.ok(checks.at(-1).endsWith('/status'), '自动重试保留宿主缓存')
+
+  // Subpath reverse proxy: every request carries the mount prefix, and a failed
+  // status probe is not cached for 60s.
+  const proxyClient = loadClient({ document: { baseURI: 'https://proxy.example/alice/dev/proxy/dsh/' } })
+  const seenUrls = []
+  let failStatus = true
+  globalThis.fetch = async (target) => {
+    const href = String(target)
+    seenUrls.push(href)
+    if (href.includes('/status')) {
+      if (failStatus) return { ok: false, status: 404, json: async () => ({}) }
+      return { ok: true, json: async () => ({ ok: true, status: { installed: true, ready: true } }) }
+    }
+    if (href.includes('/chats')) return { ok: true, json: async () => ({ ok: true, chats: [{ id: 'oc_1', name: 'ProxyTeam' }] }) }
+    return { ok: true, json: async () => ({ ok: true, people: [] }) }
+  }
+  let proxySource = null
+  const proxyCtx = {
+    get: () => undefined,
+    effect: (fn) => fn(),
+    inject: (_deps, fn) => {
+      fn(proxyCtx)
+      return () => {}
+    },
+    inputTriggers: {
+      registerSource(source) {
+        proxySource = source
+        return () => {}
+      },
+    },
+    slots: { inject: () => () => {}, register: () => () => {} },
+  }
+  proxyClient.apply(proxyCtx)
+  await new Promise(setImmediate)
+  assert.ok(
+    seenUrls.includes('https://proxy.example/alice/dev/proxy/dsh/dsh-lark-mention-api/status'),
+    'initial status probe keeps reverse-proxy subpath',
+  )
+  failStatus = false
+  const recovered = await proxySource.candidates(
+    { sessionId: 's1' },
+    { query: '', signal: new AbortController().signal, position: 'inline', drilled: false },
+  )
+  assert.equal(recovered[0].name, 'ProxyTeam', 'failed status probe retries immediately once reachable')
+  assert.ok(
+    seenUrls.every((href) => href.startsWith('https://proxy.example/alice/dev/proxy/dsh/dsh-lark-mention-api/')),
+    'all client fetches stay under document.baseURI',
+  )
 }
 
 await testResolution()
